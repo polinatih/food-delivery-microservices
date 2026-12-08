@@ -1,13 +1,20 @@
-# API Gateway (nginx)
+# API Gateway (nginx) — ШАБЛОН конфигурации.
+# Образ nginx при старте подставляет переменные окружения GATEWAY_* (envsubst, см. gateway/Dockerfile)
+# и кладёт результат в /etc/nginx/nginx.conf. Один и тот же файл работает и в docker compose, и в Kubernetes:
+#   GATEWAY_DNS_RESOLVER    — DNS-сервер: 127.0.0.11 (docker) или kube-dns.kube-system.svc.cluster.local (k8s)
+#   GATEWAY_SERVICE_SUFFIX  — хвост имени сервиса: пусто (docker) или .food-delivery.svc.cluster.local (k8s),
+#                             потому что resolver nginx не использует search-домены из /etc/resolv.conf
+# Переменные nginx ($uri, $req_id, ...) envsubst не трогает: подставляются только переменные с префиксом GATEWAY_.
 #  * единая точка входа: маршрутизация /api/<область>/... в нужный сервис
 #  * X-Request-ID: генерируется здесь (если клиент не прислал) и пробрасывается во все сервисы
 #  * rate limiting: общий лимит, строже на /login (защита от перебора паролей)
 #  * структурированный JSON access-лог
 #  * ошибки самого gateway (сервис упал, таймаут, лимит) — в том же JSON-формате, что и у сервисов
-#  * /internal/* наружу не проброшен: эти endpoint'ы доступны только внутри docker-сети
+#  * /internal/* наружу не проброшен: эти endpoint'ы доступны только внутри docker-сети / кластера
 # Аутентификация (проверка JWT) выполняется в каждом сервисе — см. libs/common/common/auth.py
 
 worker_processes auto;
+pid /tmp/nginx.pid;   # образ nginx-unprivileged работает не от root: пишем pid туда, где есть права
 events { worker_connections 1024; }
 
 http {
@@ -27,15 +34,15 @@ http {
     default_type application/octet-stream;
     sendfile on;
     client_max_body_size 10m;
-    # DNS docker-сети; valid=10s — чтобы после перезапуска контейнера gateway узнал его новый IP
-    resolver 127.0.0.11 valid=10s ipv6=off;
+    # DNS docker-сети или кластера; valid=10s — чтобы после перезапуска контейнера gateway узнал его новый IP
+    resolver ${GATEWAY_DNS_RESOLVER} valid=10s ipv6=off;
 
     limit_req_zone $binary_remote_addr zone=api:10m  rate=20r/s;
     limit_req_zone $binary_remote_addr zone=auth:10m rate=30r/m;
     limit_req_status 429;
 
     server {
-        listen 80;
+        listen 8080;   # непривилегированный порт: процесс nginx не root
         server_name _;
 
         proxy_http_version 1.1;
@@ -71,60 +78,60 @@ http {
         # ---------- маршруты сервисов ----------
         location = /api/auth/login {
             limit_req zone=auth burst=20 nodelay;
-            set $upstream http://auth-service:8000;
+            set $upstream http://auth-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
         location /api/auth/ {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://auth-service:8000;
+            set $upstream http://auth-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         location /api/restaurants {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://restaurant-service:8000;
+            set $upstream http://restaurant-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         location /api/orders {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://order-service:8000;
+            set $upstream http://order-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         location /api/payments {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://payment-service:8000;
+            set $upstream http://payment-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         location /api/deliveries {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://delivery-service:8000;
+            set $upstream http://delivery-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         location /api/notifications {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://notification-service:8000;
+            set $upstream http://notification-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
         location /api/reviews {
             limit_req zone=api burst=40 nodelay;
-            set $upstream http://review-service:8000;
+            set $upstream http://review-service${GATEWAY_SERVICE_SUFFIX}:8000;
             proxy_pass $upstream;
         }
 
         # ---------- Swagger UI сервисов ----------
         location = /docs  { return 301 /docs/; }
         location = /docs/ { root /usr/share/nginx/html; try_files /docs/index.html =404; }
-        location /docs/auth/        { set $upstream http://auth-service:8000;       proxy_pass $upstream; }
-        location /docs/restaurants/ { set $upstream http://restaurant-service:8000; proxy_pass $upstream; }
-        location /docs/orders/      { set $upstream http://order-service:8000;      proxy_pass $upstream; }
-        location /docs/payments/    { set $upstream http://payment-service:8000;    proxy_pass $upstream; }
-        location /docs/deliveries/  { set $upstream http://delivery-service:8000;   proxy_pass $upstream; }
-        location /docs/notifications/ { set $upstream http://notification-service:8000; proxy_pass $upstream; }
-        location /docs/reviews/     { set $upstream http://review-service:8000;     proxy_pass $upstream; }
+        location /docs/auth/        { set $upstream http://auth-service${GATEWAY_SERVICE_SUFFIX}:8000;       proxy_pass $upstream; }
+        location /docs/restaurants/ { set $upstream http://restaurant-service${GATEWAY_SERVICE_SUFFIX}:8000; proxy_pass $upstream; }
+        location /docs/orders/      { set $upstream http://order-service${GATEWAY_SERVICE_SUFFIX}:8000;      proxy_pass $upstream; }
+        location /docs/payments/    { set $upstream http://payment-service${GATEWAY_SERVICE_SUFFIX}:8000;    proxy_pass $upstream; }
+        location /docs/deliveries/  { set $upstream http://delivery-service${GATEWAY_SERVICE_SUFFIX}:8000;   proxy_pass $upstream; }
+        location /docs/notifications/ { set $upstream http://notification-service${GATEWAY_SERVICE_SUFFIX}:8000; proxy_pass $upstream; }
+        location /docs/reviews/     { set $upstream http://review-service${GATEWAY_SERVICE_SUFFIX}:8000;     proxy_pass $upstream; }
 
         # ---------- веб-интерфейс (статические файлы из ./frontend) ----------
         # внутренние endpoint'ы сервисов (/internal/*) снаружи недоступны

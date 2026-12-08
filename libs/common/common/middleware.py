@@ -1,6 +1,7 @@
 """Middleware: Request ID + access-лог каждого HTTP-запроса."""
 
 import logging
+import socket
 import time
 import uuid
 
@@ -12,6 +13,10 @@ from .errors import error_body
 from .logging import request_id_var
 
 REQUEST_ID_HEADER = "X-Request-ID"
+# Имя экземпляра, обработавшего запрос. В Kubernetes hostname контейнера = имя пода,
+# поэтому по заголовку видно, как Service распределяет запросы между репликами.
+SERVED_BY_HEADER = "X-Served-By"
+INSTANCE = socket.gethostname()
 logger = logging.getLogger("http")
 
 
@@ -30,6 +35,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 response = JSONResponse(status_code=500, content=error_body("internal_error", "Внутренняя ошибка сервиса"))
             status = response.status_code
             response.headers[REQUEST_ID_HEADER] = request_id
+            response.headers[SERVED_BY_HEADER] = INSTANCE
             return response
         finally:
             duration_ms = round((time.perf_counter() - started) * 1000, 1)

@@ -1,0 +1,111 @@
+# notification-service: уведомления (только потребляет события).
+# Образ собирается из services/notification-service/Dockerfile (см. docs/lab3.md, раздел «Сборка образов»).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  labels:
+    app: notification-service
+    tier: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: notification-service
+  # Обновление без простоя: новый под поднимается раньше, чем гасится старый
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        app: notification-service
+        tier: backend
+    spec:
+      # Не подмешивать в контейнер переменные вида POSTGRES_PORT=tcp://10.96.x.x:5432 для каждого Service
+      enableServiceLinks: false
+      # Сервису не нужен доступ к Kubernetes API
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: notification-service
+          image: food-delivery/notification-service:1.0
+          # Образ собран локально внутри minikube — из registry его не тянем
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          # Несекретная конфигурация: адреса БД, брокера, соседних сервисов, LOG_LEVEL...
+          envFrom:
+            - configMapRef:
+                name: food-config
+          # Секреты — по одному ключу: сервис получает только свой пароль БД, а не все пароли сразу.
+          # $(VAR) раскрывает Kubernetes: значения берутся из envFrom и из переменных, объявленных выше.
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: NOTIFICATION_DB_PASSWORD }
+            - name: DATABASE_URL
+              value: postgresql+asyncpg://notification:$(DB_PASSWORD)@$(DATABASE_HOST):$(DATABASE_PORT)/notification_db
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: RABBITMQ_USER }
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: RABBITMQ_PASSWORD }
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@$(RABBITMQ_HOST):$(RABBITMQ_PORT)/
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: JWT_SECRET }
+            - name: INTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: INTERNAL_API_KEY }
+          # Python-сервис в покое занимает ~80–100 MiB; requests — гарантированный минимум
+          # (по нему планировщик выбирает узел), limits — потолок (по CPU троттлинг, по памяти OOMKill)
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          # startupProbe: пока сервис стартует (ждёт БД, создаёт таблицы) — liveness не проверяется.
+          # Даём до 90 с (45 × 2 с), потом kubelet перезапустит контейнер
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 45
+          # livenessProbe: процесс жив? Не отвечает 3 раза подряд → контейнер перезапускается
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # readinessProbe: готов принимать трафик? /ready проверяет PostgreSQL и RabbitMQ.
+          # Не готов → под убирается из endpoints Service (трафик на него не идёт), но не перезапускается
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            # Даём kube-proxy и gateway время убрать под из балансировки до SIGTERM — запросы не обрываются
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Корневая ФС только для чтения, временные файлы — сюда
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

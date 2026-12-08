@@ -21,7 +21,7 @@
 
 ## Что показать вживую (5–7 минут)
 
-Подготовка: `docker compose up -d --build`, затем `docker compose restart gateway`. Открыть три окна:
+Подготовка: `docker compose up -d --build`. Открыть три окна:
 обычное (клиент), инкогнито (ресторан), второй браузер или профиль (курьер).
 
 1. `docker compose ps` — 7 сервисов + postgres, rabbitmq, gateway в статусе healthy.
@@ -135,7 +135,7 @@ restaurant, order, payment и review можно запускать в неско
 | Что спросят | Файл |
 |---|---|
 | формат логов | `libs/common/common/logging.py` |
-| Request ID | `libs/common/common/middleware.py`, `gateway/nginx.conf` |
+| Request ID | `libs/common/common/middleware.py`, `gateway/nginx.conf.template` |
 | обработка ошибок | `libs/common/common/errors.py` |
 | JWT, роли | `libs/common/common/auth.py`, `services/auth-service/app/api.py` |
 | RabbitMQ, повтор, DLQ | `libs/common/common/messaging.py` |

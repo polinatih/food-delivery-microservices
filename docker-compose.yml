@@ -1,4 +1,5 @@
 # Запуск:  copy .env.example .env  &&  docker compose up -d --build
+# Те же образы (food-delivery/<сервис>:1.0) используются в Kubernetes — см. k8s/ и docs/lab3.md
 # Снаружи доступен только gateway: http://localhost:8080 (веб-интерфейс), Swagger: http://localhost:8080/docs
 # RabbitMQ UI: http://localhost:15672
 
@@ -60,6 +61,7 @@ services:
   # ======================= Микросервисы =======================
   auth-service:
     build: { context: ., dockerfile: services/auth-service/Dockerfile }
+    image: food-delivery/auth-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://auth:${AUTH_DB_PASSWORD}@postgres:5432/auth_db
@@ -74,6 +76,7 @@ services:
 
   restaurant-service:
     build: { context: ., dockerfile: services/restaurant-service/Dockerfile }
+    image: food-delivery/restaurant-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://restaurant:${RESTAURANT_DB_PASSWORD}@postgres:5432/restaurant_db
@@ -85,6 +88,7 @@ services:
 
   order-service:
     build: { context: ., dockerfile: services/order-service/Dockerfile }
+    image: food-delivery/order-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://orders:${ORDER_DB_PASSWORD}@postgres:5432/order_db
@@ -99,6 +103,7 @@ services:
 
   payment-service:
     build: { context: ., dockerfile: services/payment-service/Dockerfile }
+    image: food-delivery/payment-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://payment:${PAYMENT_DB_PASSWORD}@postgres:5432/payment_db
@@ -112,6 +117,7 @@ services:
 
   delivery-service:
     build: { context: ., dockerfile: services/delivery-service/Dockerfile }
+    image: food-delivery/delivery-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://delivery:${DELIVERY_DB_PASSWORD}@postgres:5432/delivery_db
@@ -126,6 +132,7 @@ services:
 
   notification-service:
     build: { context: ., dockerfile: services/notification-service/Dockerfile }
+    image: food-delivery/notification-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://notification:${NOTIFICATION_DB_PASSWORD}@postgres:5432/notification_db
@@ -137,6 +144,7 @@ services:
 
   review-service:
     build: { context: ., dockerfile: services/review-service/Dockerfile }
+    image: food-delivery/review-service:1.0
     environment:
       <<: *common-env
       DATABASE_URL: postgresql+asyncpg://review:${REVIEW_DB_PASSWORD}@postgres:5432/review_db
@@ -150,12 +158,9 @@ services:
   # Одноразовый контейнер: наполняет систему демо-данными (рестораны, меню, тестовые аккаунты).
   # Повторный запуск ничего не дублирует.
   demo-seed:
-    image: python:3.12-slim
-    command: ["python", "/scripts/seed_demo.py", "--base", "http://gateway"]
-    environment:
-      PYTHONUNBUFFERED: "1"   # чтобы сообщения сразу были видны в docker compose logs
-    volumes:
-      - ./scripts:/scripts:ro
+    build: { context: ., dockerfile: scripts/seed.Dockerfile }
+    image: food-delivery/demo-seed:1.0
+    command: ["--base", "http://gateway:8080"]
     depends_on:
       gateway: { condition: service_healthy }
       auth-service: { condition: service_healthy }
@@ -163,14 +168,15 @@ services:
     restart: "no"
 
   # ======================= API Gateway =======================
+  # nginx-конфиг (gateway/nginx.conf.template) и веб-интерфейс (frontend/) запечены в образ — см. gateway/Dockerfile
   gateway:
-    image: nginx:1.27-alpine
+    build: { context: ., dockerfile: gateway/Dockerfile }
+    image: food-delivery/gateway:1.0
+    environment:
+      GATEWAY_DNS_RESOLVER: 127.0.0.11   # встроенный DNS docker-сети
+      GATEWAY_SERVICE_SUFFIX: ""
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
-    volumes:
-      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./gateway/docs-index.html:/usr/share/nginx/html/docs/index.html:ro
-      - ./frontend:/usr/share/nginx/html/app:ro
+      - "${GATEWAY_PORT:-8080}:8080"
     depends_on:
       - auth-service
       - restaurant-service
@@ -180,7 +186,7 @@ services:
       - notification-service
       - review-service
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 3s
       retries: 3

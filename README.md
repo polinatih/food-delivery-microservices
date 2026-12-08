@@ -1,5 +1,8 @@
 # Лабораторная работа №2. Микросервисная система доставки еды
 
+> **Лабораторная работа №3 (Docker и Kubernetes)** — контейнеризация этой системы и развёртывание в Minikube:
+> [docs/lab3.md](docs/lab3.md), манифесты — в [k8s/](k8s).
+
 Backend сервиса доставки еды, построенный на микросервисной архитектуре. Клиент выбирает ресторан и блюда,
 оформляет и оплачивает заказ. Ресторан готовит заказ, курьер его доставляет, а система уведомляет каждого
 участника о смене статуса.
@@ -9,11 +12,11 @@ Backend сервиса доставки еды, построенный на ми
 
 * **7 бизнес-микросервисов**, у каждого своя база данных;
 * **5 синхронных REST-связей** и **14 типов событий** RabbitMQ (saga «заказ» с компенсациями);
-* **60 тестов** (unit) + **7 сквозных e2e-сценариев** через gateway + CI на GitHub Actions;
+* **61 тест** (unit) + **7 сквозных e2e-сценариев** через gateway + CI на GitHub Actions;
 * **60 endpoint'ов** с OpenAPI/Swagger — полный список в [docs/api.md](docs/api.md);
 * веб-интерфейс для четырёх ролей: клиент, ресторан, курьер, администратор.
 
-Документация: [архитектурные решения](docs/architecture.md) · [справочник API](docs/api.md) · [шпаргалка к защите](docs/defense.md)
+Документация: [архитектурные решения](docs/architecture.md) · [справочник API](docs/api.md) · [шпаргалка к защите](docs/defense.md) · [лабораторная №3: Kubernetes](docs/lab3.md)
 
 ---
 
@@ -170,8 +173,8 @@ docker compose up -d --build
 > Новые колонки в существующих таблицах добавляются автоматически при старте сервиса (`libs/common/common/db.py`),
 > поэтому базу между этапами пересоздавать не нужно.
 >
-> **После обновления проекта** (новый этап) выполните `docker compose up -d --build`, а затем
-> `docker compose restart gateway`: nginx читает свою конфигурацию только при старте.
+> **После обновления проекта** (новый этап) выполните `docker compose up -d --build`: конфигурация nginx
+> и веб-интерфейс собраны в образ gateway (`gateway/Dockerfile`) и обновляются вместе с ним.
 
 ### Основные endpoint'ы
 
@@ -293,7 +296,7 @@ JSON-логи в stdout у каждого сервиса и у gateway ([common/
 
 | Уровень | Что проверяется | Запуск |
 |---|---|---|
-| **Unit/API** (60 тестов) | каждый сервис изолированно: SQLite вместо PostgreSQL, in-memory шина событий, `httpx.MockTransport` вместо соседних сервисов. Проверены права доступа, state machine, saga, идемпотентность, недоступность и таймауты соседей | `python scripts/run_unit_tests.py` |
+| **Unit/API** (61 тест) | каждый сервис изолированно: SQLite вместо PostgreSQL, in-memory шина событий, `httpx.MockTransport` вместо соседних сервисов. Проверены права доступа, state machine, saga, идемпотентность, недоступность и таймауты соседей | `python scripts/run_unit_tests.py` |
 | **E2E** (7 сценариев) | вся система через gateway: полный путь заказа от оформления до отзыва, отказы банка и отмена, возврат денег, бизнес-правила, Idempotency-Key, Request ID, формат ошибок | `pytest tests/e2e -v` (система запущена) |
 | **CI** | GitHub Actions на каждый push: unit-тесты и сборка всех Docker-образов | вкладка **Actions** на GitHub |
 
@@ -349,10 +352,11 @@ pytest tests/e2e -v                # e2e (нужен запущенный docker
 │   └── review-service/
 ├── frontend/                 # веб-интерфейс (раздаётся gateway)
 ├── libs/common/              # общая инфраструктурная библиотека
-├── gateway/                  # конфигурация nginx (API Gateway)
+├── gateway/                  # API Gateway: Dockerfile и шаблон конфигурации nginx
 ├── infrastructure/postgres/  # создание отдельной БД для каждого сервиса
+├── k8s/                      # лабораторная №3: манифесты Kubernetes (kubectl apply -k k8s)
 ├── tests/e2e/                # сквозные тесты через gateway
-├── scripts/                  # seed_demo.py (демо-данные), run_unit_tests.py
+├── scripts/                  # seed_demo.py (демо-данные) и его seed.Dockerfile, run_unit_tests.py
 ├── .github/workflows/        # CI: тесты и сборка образов на каждый push
-└── docs/                     # architecture.md, api.md, defense.md
+└── docs/                     # architecture.md, api.md, defense.md, lab3.md
 ```

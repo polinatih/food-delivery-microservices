@@ -1,0 +1,6 @@
+# Все объекты системы живут в отдельном namespace: их легко посмотреть (kubectl get all -n food-delivery)
+# и удалить одной командой (kubectl delete namespace food-delivery)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: food-delivery

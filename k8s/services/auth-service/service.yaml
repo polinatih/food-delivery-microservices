@@ -1,0 +1,17 @@
+# Стабильное DNS-имя auth-service (и виртуальный IP) для всех подов с меткой app=auth-service.
+# Другие сервисы и gateway обращаются по http://auth-service:8000 — запросы распределяются между репликами.
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  labels:
+    app: auth-service
+    tier: backend
+spec:
+  type: ClusterIP   # доступен только внутри кластера; снаружи — через gateway
+  selector:
+    app: auth-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -62,8 +62,12 @@ class OutboxRelay:
             return 0
         sent = 0
         async with self.db.sessionmaker() as session:
+            # FOR UPDATE SKIP LOCKED: при нескольких репликах сервиса (Kubernetes, replicas > 1)
+            # каждая реплика забирает только ещё не захваченные строки — одно событие не уйдёт в брокер дважды.
+            # Блокировка держится до commit ниже. В SQLite (unit-тесты) конструкция просто игнорируется.
             events = (await session.scalars(
                 select(OutboxEvent).where(OutboxEvent.published_at.is_(None)).order_by(OutboxEvent.created_at).limit(100)
+                .with_for_update(skip_locked=True)
             )).all()
             for ev in events:
                 token = request_id_var.set(ev.request_id)

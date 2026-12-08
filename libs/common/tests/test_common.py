@@ -67,3 +67,18 @@ def test_client_error_is_propagated():
         asyncio.run(_client(lambda r: httpx.Response(409, json=body)).get("/x"))
     assert e.value.status_code == 409 and e.value.message == "Ресторан закрыт"
     assert e.value.code == "restaurant_closed" and e.value.details == [{"field": "x"}]
+
+
+def test_response_has_request_id_and_instance_headers():
+    """X-Served-By — имя пода в Kubernetes: по нему видно балансировку между репликами."""
+    import socket
+
+    from fastapi.testclient import TestClient
+
+    from common.app import create_service_app
+
+    app = create_service_app(title="t", description="", service_name="t", docs_slug="t", lifespan=None, checks={})
+    response = TestClient(app).get("/health", headers={"X-Request-ID": "rid-42"})
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "rid-42"
+    assert response.headers["X-Served-By"] == socket.gethostname()

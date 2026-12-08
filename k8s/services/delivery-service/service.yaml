@@ -1,0 +1,17 @@
+# Стабильное DNS-имя delivery-service (и виртуальный IP) для всех подов с меткой app=delivery-service.
+# Другие сервисы и gateway обращаются по http://delivery-service:8000 — запросы распределяются между репликами.
+apiVersion: v1
+kind: Service
+metadata:
+  name: delivery-service
+  labels:
+    app: delivery-service
+    tier: backend
+spec:
+  type: ClusterIP   # доступен только внутри кластера; снаружи — через gateway
+  selector:
+    app: delivery-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

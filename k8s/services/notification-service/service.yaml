@@ -1,0 +1,17 @@
+# Стабильное DNS-имя notification-service (и виртуальный IP) для всех подов с меткой app=notification-service.
+# Другие сервисы и gateway обращаются по http://notification-service:8000 — запросы распределяются между репликами.
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  labels:
+    app: notification-service
+    tier: backend
+spec:
+  type: ClusterIP   # доступен только внутри кластера; снаружи — через gateway
+  selector:
+    app: notification-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

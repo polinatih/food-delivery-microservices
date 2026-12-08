@@ -1,0 +1,17 @@
+# Стабильное DNS-имя restaurant-service (и виртуальный IP) для всех подов с меткой app=restaurant-service.
+# Другие сервисы и gateway обращаются по http://restaurant-service:8000 — запросы распределяются между репликами.
+apiVersion: v1
+kind: Service
+metadata:
+  name: restaurant-service
+  labels:
+    app: restaurant-service
+    tier: backend
+spec:
+  type: ClusterIP   # доступен только внутри кластера; снаружи — через gateway
+  selector:
+    app: restaurant-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,43 @@
+# Несекретная конфигурация — вне Docker-образа. Один и тот же образ работает в compose и в Kubernetes,
+# отличаются только эти значения. Сервисы читают их как переменные окружения (pydantic-settings).
+# После изменения ConfigMap поды нужно перезапустить:
+#   kubectl rollout restart deployment -n food-delivery
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: food-config
+data:
+  LOG_LEVEL: INFO
+
+  # Инфраструктура: обращаемся по именам Kubernetes Service, а не по localhost
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  EVENTS_EXCHANGE: food.events
+
+  # Синхронные REST-вызовы между сервисами (внутренний DNS кластера)
+  AUTH_SERVICE_URL: http://auth-service:8000
+  RESTAURANT_SERVICE_URL: http://restaurant-service:8000
+  ORDER_SERVICE_URL: http://order-service:8000
+  HTTP_TIMEOUT: "5"
+  HTTP_RETRIES: "2"
+  OUTBOX_POLL_SECONDS: "2"
+
+  # Бизнес-настройки отдельных сервисов (остальные сервисы эти переменные игнорируют)
+  ADMIN_EMAIL: admin@example.com          # auth-service: администратор, создаваемый при первом запуске
+  ACCESS_TOKEN_TTL_MINUTES: "720"         # auth-service: срок жизни JWT
+  PAYMENT_TIMEOUT_MINUTES: "15"           # payment-service: время на оплату заказа
+  MAX_ATTEMPTS: "3"                       # payment-service: попыток оплаты
+  MAX_ACTIVE_PER_COURIER: "1"             # delivery-service: активных доставок у курьера
+---
+# Настройки API Gateway (подставляются в gateway/nginx.conf.template при старте пода)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+data:
+  # DNS кластера (CoreDNS). Resolver nginx не знает search-доменов из /etc/resolv.conf,
+  # поэтому имена сервисов указываются полностью: auth-service.food-delivery.svc.cluster.local
+  GATEWAY_DNS_RESOLVER: kube-dns.kube-system.svc.cluster.local
+  GATEWAY_SERVICE_SUFFIX: .food-delivery.svc.cluster.local

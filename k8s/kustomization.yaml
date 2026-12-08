@@ -1,0 +1,51 @@
+# Точка входа для развёртывания всей системы одной командой:
+#   kubectl apply -k k8s
+# kustomize встроен в kubectl. Он:
+#   * применяет все манифесты ниже в правильном порядке (сначала Namespace);
+#   * проставляет namespace food-delivery всем объектам;
+#   * собирает Secret food-secrets из файла secrets.env, которого нет в Git;
+#   * добавляет к имени Secret хеш содержимого — при смене пароля Deployment'ы перезапускаются сами.
+# Посмотреть итоговые манифесты, ничего не применяя:  kubectl kustomize k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: food-delivery
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: food-delivery
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  # инфраструктура
+  - infra/postgres.yaml
+  - infra/rabbitmq.yaml
+  # backend-сервисы
+  - services/auth-service/deployment.yaml
+  - services/auth-service/service.yaml
+  - services/restaurant-service/deployment.yaml
+  - services/restaurant-service/service.yaml
+  - services/order-service/deployment.yaml
+  - services/order-service/service.yaml
+  - services/payment-service/deployment.yaml
+  - services/payment-service/service.yaml
+  - services/delivery-service/deployment.yaml
+  - services/delivery-service/service.yaml
+  - services/notification-service/deployment.yaml
+  - services/notification-service/service.yaml
+  - services/review-service/deployment.yaml
+  - services/review-service/service.yaml
+  # вход в систему
+  - gateway/deployment.yaml
+  - gateway/service.yaml
+  # демо-данные
+  - jobs/demo-seed.yaml
+
+secretGenerator:
+  - name: food-secrets
+    type: Opaque
+    envs:
+      - secrets.env   # создать из secrets.env.example (в Git не коммитится)

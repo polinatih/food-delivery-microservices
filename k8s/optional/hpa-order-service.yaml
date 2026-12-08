@@ -1,0 +1,25 @@
+# ДОПОЛНИТЕЛЬНО (в kustomization.yaml не входит): автоматическое горизонтальное масштабирование.
+# HorizontalPodAutoscaler сам меняет replicas у order-service по загрузке CPU (цель — 70% от requests).
+# Нужен metrics-server:
+#   minikube addons enable metrics-server
+#   kubectl apply -n food-delivery -f k8s/optional/hpa-order-service.yaml
+#   kubectl get hpa -n food-delivery -w
+# Пока HPA включён, ручной kubectl scale для order-service будет им перезаписан.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: order-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: order-service
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

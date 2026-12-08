@@ -1,0 +1,151 @@
+# PostgreSQL: один инстанс, внутри — отдельная база и отдельный пользователь на каждый сервис
+# (database per service, как в docker compose). StatefulSet, а не Deployment, потому что у БД есть
+# состояние: стабильное имя пода (postgres-0) и собственный PersistentVolume, который переживает
+# пересоздание пода. В production здесь был бы managed PostgreSQL или оператор (CloudNativePG).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  # Копия infrastructure/postgres/init-databases.sh (её использует docker compose).
+  # Выполняется образом postgres один раз — при инициализации пустого тома.
+  init-databases.sh: |
+    #!/bin/bash
+    # Выполняется один раз при первом запуске контейнера PostgreSQL.
+    # Database per service: у каждого сервиса своя база и свой пользователь,
+    # чужие базы ему недоступны (REVOKE CONNECT ... FROM PUBLIC).
+    set -euo pipefail
+
+    create_db() {
+      local user="$1" db="$2" password="$3"
+      echo "Creating database ${db} for user ${user}"
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-EOSQL
+        CREATE USER ${user} WITH PASSWORD '${password}';
+        CREATE DATABASE ${db} OWNER ${user};
+        REVOKE CONNECT ON DATABASE ${db} FROM PUBLIC;
+        GRANT CONNECT ON DATABASE ${db} TO ${user};
+    EOSQL
+    }
+
+    create_db auth         auth_db         "${AUTH_DB_PASSWORD}"
+    create_db restaurant   restaurant_db   "${RESTAURANT_DB_PASSWORD}"
+    create_db orders       order_db        "${ORDER_DB_PASSWORD}"
+    create_db payment      payment_db      "${PAYMENT_DB_PASSWORD}"
+    create_db delivery     delivery_db     "${DELIVERY_DB_PASSWORD}"
+    create_db notification notification_db "${NOTIFICATION_DB_PASSWORD}"
+    create_db review       review_db       "${REVIEW_DB_PASSWORD}"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app: postgres
+    tier: infra
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app: postgres
+    tier: infra
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+        tier: infra
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          # Пул SQLAlchemy в каждой реплике — до 10 соединений (pool_size 5 + max_overflow 5).
+          # 10 подов × 10 = 100 = значение по умолчанию; с запасом на kubectl scale поднимаем лимит
+          args: ["-c", "max_connections=200"]
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            # Подкаталог, чтобы initdb не спотыкался о служебные файлы в корне тома (lost+found)
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: POSTGRES_PASSWORD }
+            # Пароли пользователей сервисов — для скрипта init-databases.sh
+            - name: AUTH_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: AUTH_DB_PASSWORD }
+            - name: RESTAURANT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: RESTAURANT_DB_PASSWORD }
+            - name: ORDER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: ORDER_DB_PASSWORD }
+            - name: PAYMENT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: PAYMENT_DB_PASSWORD }
+            - name: DELIVERY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: DELIVERY_DB_PASSWORD }
+            - name: NOTIFICATION_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: NOTIFICATION_DB_PASSWORD }
+            - name: REVIEW_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: food-secrets, key: REVIEW_DB_PASSWORD }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 1000m, memory: 512Mi }
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 0555
+  # Для каждого пода StatefulSet создаётся свой PersistentVolumeClaim (data-postgres-0).
+  # В minikube его обслуживает встроенный StorageClass standard (hostPath).
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

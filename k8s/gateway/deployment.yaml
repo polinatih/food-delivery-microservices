@@ -1,0 +1,63 @@
+# API Gateway (nginx) — единственная точка входа снаружи. Образ: gateway/Dockerfile
+# (nginx-unprivileged + gateway/nginx.conf.template + веб-интерфейс frontend/).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels:
+    app: gateway
+    tier: edge
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: gateway
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        app: gateway
+        tier: edge
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101     # пользователь nginx в образе nginx-unprivileged
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          image: food-delivery/gateway:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          # GATEWAY_DNS_RESOLVER и GATEWAY_SERVICE_SUFFIX → подставляются в nginx.conf при старте
+          envFrom:
+            - configMapRef:
+                name: gateway-config
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          # /health gateway отвечает сам, не обращаясь к сервисам: падение одного сервиса
+          # не должно выключать вход во всю систему
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

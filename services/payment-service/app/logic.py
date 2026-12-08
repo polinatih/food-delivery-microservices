@@ -82,7 +82,11 @@ class PaymentHandlers:
     async def expire_overdue(self) -> int:
         """Неоплаченные вовремя платежи → payment.failed → заказ отменяется."""
         async with self.db.sessionmaker() as session:
-            pending = (await session.scalars(select(Payment).where(Payment.status == "pending"))).all()
+            # SKIP LOCKED: если payment-service запущен в нескольких репликах, проверка в соседнем поде
+            # не возьмёт те же платежи и не опубликует payment.failed второй раз
+            pending = (await session.scalars(
+                select(Payment).where(Payment.status == "pending").with_for_update(skip_locked=True)
+            )).all()
             overdue = [p for p in pending if aware(p.expires_at) <= now()]
             for p in overdue:
                 fail(session, p, "Время на оплату истекло", status="expired")

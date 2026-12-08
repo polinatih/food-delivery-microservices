@@ -1,5 +1,9 @@
+# Всё, что не нужно внутри образов, не отправляется в build context:
+# сборка быстрее, а секреты (.env) и лишние файлы гарантированно не попадут в образ.
 .env
+**/.env
 .git
+.github
 .venv
 venv
 **/__pycache__
@@ -8,5 +12,11 @@ venv
 **/build
 **/.pytest_cache
 **/tests
+**/*.md
 docs
+k8s
+infrastructure
+docker-compose.yml
+# из scripts/ в образ попадает только скрипт демо-данных (scripts/seed.Dockerfile)
 scripts
+!scripts/seed_demo.py

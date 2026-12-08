@@ -7,3 +7,6 @@ __pycache__/
 build/
 .pytest_cache/
 *.db
+
+# Kubernetes: настоящие секреты (шаблон — k8s/secrets.env.example)
+k8s/secrets.env
