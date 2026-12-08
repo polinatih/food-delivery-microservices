@@ -1,4 +1,32 @@
-# Лабораторная работа №2. Микросервисная система доставки еды
+# Food delivery platform: microservices with FastAPI, RabbitMQ and Kubernetes
+
+![tests](https://github.com/polinatih/PAD_lab2/actions/workflows/tests.yml/badge.svg)
+
+Backend and web UI for a food delivery service: a customer orders and pays, a restaurant cooks, a courier delivers,
+and every participant is notified about status changes. Built as two university lab projects
+(microservice architecture, then Docker and Kubernetes deployment).
+
+**Stack:** Python 3.12 · FastAPI · PostgreSQL 16 · RabbitMQ · nginx (API gateway) · Docker Compose ·
+Kubernetes (Minikube, kustomize) · pytest · GitHub Actions
+
+**Highlights**
+
+- **7 microservices**, each with its own PostgreSQL database (database per service).
+- **5 synchronous REST links** and **14 event types** over RabbitMQ; the order flow is a saga with compensations
+  (failed payment cancels the order, a rejected order is refunded).
+- **Reliability:** transactional outbox, idempotent handlers, dead-letter queues, X-Request-ID tracing across services and the queue.
+- **60 REST endpoints** with OpenAPI/Swagger; web UI for four roles (customer, restaurant, courier, admin).
+- **Testing:** 61 unit/API tests, 7 end-to-end scenarios through the gateway, CI on every push (tests + Docker image builds).
+- **Kubernetes:** the whole system starts with `kubectl apply -k k8s`; ConfigMaps and Secrets, health checks,
+  resource limits, StatefulSets with persistent volumes for PostgreSQL and RabbitMQ, horizontal scaling of services.
+
+Docs: [architecture](docs/architecture.md) · [API reference](docs/api.md) · [Kubernetes deployment](docs/lab3.md) · [demo scenario](docs/demo.md)
+
+---
+
+*Full description below, in Russian.*
+
+## Лабораторная работа №2. Микросервисная система доставки еды
 
 > **Лабораторная работа №3 (Docker и Kubernetes)** — контейнеризация этой системы и развёртывание в Minikube:
 > [docs/lab3.md](docs/lab3.md), манифесты — в [k8s/](k8s).
@@ -16,7 +44,7 @@ Backend сервиса доставки еды, построенный на ми
 * **60 endpoint'ов** с OpenAPI/Swagger — полный список в [docs/api.md](docs/api.md);
 * веб-интерфейс для четырёх ролей: клиент, ресторан, курьер, администратор.
 
-Документация: [архитектурные решения](docs/architecture.md) · [справочник API](docs/api.md) · [шпаргалка к защите](docs/defense.md) · [лабораторная №3: Kubernetes](docs/lab3.md)
+Документация: [архитектурные решения](docs/architecture.md) · [справочник API](docs/api.md) · [сценарий демонстрации](docs/demo.md) · [лабораторная №3: Kubernetes](docs/lab3.md)
 
 ---
 
@@ -358,5 +386,5 @@ pytest tests/e2e -v                # e2e (нужен запущенный docker
 ├── tests/e2e/                # сквозные тесты через gateway
 ├── scripts/                  # seed_demo.py (демо-данные) и его seed.Dockerfile, run_unit_tests.py
 ├── .github/workflows/        # CI: тесты и сборка образов на каждый push
-└── docs/                     # architecture.md, api.md, defense.md, lab3.md
+└── docs/                     # architecture.md, api.md, demo.md, lab3.md
 ```
